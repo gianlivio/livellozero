@@ -5,7 +5,8 @@ export default function robots(): MetadataRoute.Robots {
   return {
     rules: {
       userAgent: "*",
-      allow: "/",
+      // /api/media/file/ e' piu' specifica di /api: le immagini restano leggibili.
+      allow: ["/", "/api/media/file/"],
       disallow: ["/admin", "/api", "/cerca", "/en/search"],
     },
     sitemap: new URL("/sitemap.xml", baseSito).toString(),
