@@ -13,7 +13,7 @@ export function leggiVoto(corpo: unknown): string | null {
   const radice = (corpo as { root?: Nodo } | null | undefined)?.root;
   if (!radice) return null;
   const trovato = testoPiano(radice).match(
-    /VOTO(?:[ \t ]+FINALE)?[ \t ]*:[ \t ]*(10|\d(?:[.,]\d)?)[ \t ]*\/[ \t ]*10(?!\d)/i
+    /\bVOTO(?:[ \t ]+FINALE)?[ \t ]*:[ \t ]*(10|\d(?:[.,]\d)?)[ \t ]*\/[ \t ]*10(?!\d)/i
   );
   return trovato ? trovato[1] : null;
 }

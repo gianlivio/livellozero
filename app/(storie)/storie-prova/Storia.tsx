@@ -67,6 +67,10 @@ export default function Storia({
   /** Da quando si conta il tempo dell'animazione: la registrazione riparte da 0. */
   const inizio = useRef(0);
   const registratore = useRef<MediaRecorder | null>(null);
+  /** Pulizia della registrazione in corso, anche se la pagina si smonta. */
+  const pulizia = useRef<(() => void) | null>(null);
+  /** Il disegno di un istante, per ripartire da t=0 quando si registra. */
+  const ridisegna = useRef<((t: number) => void) | null>(null);
 
   const [pronto, setPronto] = useState(false);
   const [avanzamento, setAvanzamento] = useState<number | null>(null);
@@ -94,7 +98,8 @@ export default function Storia({
       const campione = `LIVELLO ZERO ${d.titolo} ${d.sezione.toUpperCase()} ${d.data} 0123456789/·…`;
       const [logo, copertina] = await Promise.all([
         immagine("/logo.png"),
-        d.copertina ? immagine(d.copertina) : null,
+        // Una copertina che non arriva non deve fermare tutto: si disegna senza.
+        d.copertina ? immagine(d.copertina).catch(() => null) : null,
         document.fonts.load(`800 26px ${famiglie.archivo}`, campione),
         document.fonts.load(`600 11px ${famiglie.archivo}`, campione),
         document.fonts.load(`400 11px ${famiglie.mono}`, campione),
@@ -102,6 +107,7 @@ export default function Storia({
       if (fermo) return;
 
       const disegna = preparaStoria(ctx, d, { logo, copertina, ...famiglie });
+      ridisegna.current = disegna;
       let ultimo = 0;
       inizio.current = performance.now();
       disegna(0);
@@ -126,6 +132,7 @@ export default function Storia({
         r.onstop = null;
         r.stop();
       }
+      pulizia.current?.();
     };
   }, []);
 
@@ -163,6 +170,7 @@ export default function Storia({
         }
       };
       const pulisci = () => {
+        pulizia.current = null;
         window.clearInterval(timer);
         document.removeEventListener("visibilitychange", nascosta);
         flusso?.getTracks().forEach((traccia) => traccia.stop());
@@ -185,19 +193,23 @@ export default function Storia({
         setVideo({ file, indirizzo: URL.createObjectURL(file), formato });
       };
 
-      r.onstart = () => {
-        const partenza = performance.now();
-        inizio.current = partenza;
-        timer = window.setInterval(() => {
-          const quota = (performance.now() - partenza) / (durata * 1000);
-          setAvanzamento(Math.min(1, quota));
-          if (quota >= 1 && r.state !== "inactive") r.stop();
-        }, 50);
-      };
+      // Il tempo dell'animazione riparte da zero prima di avviare la
+      // registrazione, cosi' il primo fotogramma e' gia' quello iniziale; il
+      // timer parte qui e non in onstart, che su qualche browser puo' mancare.
+      const partenza = performance.now();
+      inizio.current = partenza;
+      ridisegna.current?.(0);
+      pulizia.current = pulisci;
       document.addEventListener("visibilitychange", nascosta);
       setAvanzamento(0);
       r.start();
+      timer = window.setInterval(() => {
+        const quota = (performance.now() - partenza) / (durata * 1000);
+        setAvanzamento(Math.min(1, quota));
+        if (quota >= 1 && r.state !== "inactive") r.stop();
+      }, 50);
     } catch (errore) {
+      pulizia.current?.();
       flusso?.getTracks().forEach((traccia) => traccia.stop());
       setAvanzamento(null);
       setMessaggio((errore as Error).message);
@@ -216,23 +228,29 @@ export default function Storia({
 
   async function condividi() {
     if (!video) return;
-    let copia = `Link copiato: ${url}`;
-    try {
-      await navigator.clipboard.writeText(url);
-    } catch {
-      copia = `Non sono riuscito a copiare il link, copialo a mano: ${url}`;
-    }
+    // Safari vuole share() subito dopo il tocco, senza attese prima: la copia
+    // del link parte insieme e la si aspetta dopo.
+    const copiato = navigator.clipboard
+      ? navigator.clipboard.writeText(url).then(
+          () => `Link copiato: ${url}`,
+          () => `Non sono riuscito a copiare il link, copialo a mano: ${url}`
+        )
+      : Promise.resolve(`Copia il link a mano: ${url}`);
 
     const contenuto = { files: [video.file] };
     if (!navigator.share || !navigator.canShare?.(contenuto)) {
       setMessaggio(
-        `${copia}\nQuesto browser non può condividere file: usa "Scarica il video".`
+        `${await copiato}\nQuesto browser non può condividere file: usa "Scarica il video".`
       );
       return;
     }
+    const condivisione = navigator.share(contenuto);
+    // L'errore si gestisce piu' sotto: qui solo per non lasciarlo "non gestito".
+    condivisione.catch(() => {});
+    const copia = await copiato;
     setMessaggio(copia);
     try {
-      await navigator.share(contenuto);
+      await condivisione;
     } catch (errore) {
       // Chiudere il foglio di condivisione non e' un errore.
       if ((errore as Error).name === "AbortError") return;

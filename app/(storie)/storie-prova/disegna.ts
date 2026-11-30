@@ -267,7 +267,8 @@ export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
     g.addColorStop(1, colore(accento, 0.12));
     ctx.fillStyle = g;
     const passo = 12;
-    const fase = parte(t * 0.8) * passo;
+    // Un numero intero di passi nella durata: il video riparte senza scatti.
+    const fase = parte((t / durata) * Math.round(durata * 0.8)) * passo;
     for (let y = cima - passo + fase; y < ORIZZONTE; y += passo) {
       const vuoto = 1 + 6 * Math.max(0, (y - cima) / raggio);
       ctx.fillRect(0, y, L, passo - vuoto);
@@ -400,8 +401,9 @@ export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
     const pienaL = (pienaA * l) / a;
     const w = tra(pienaL, l, k);
     const h = tra(pienaA, a, k);
-    const x = tra(L / 2 - pienaL * fx, CARD.x, k);
-    const y = tra(A / 2 - pienaA * fy, imp.cardY, k);
+    // A tutto schermo la copertina copre sempre la tela, qualunque sia il punto focale.
+    const x = tra(fissa(L / 2 - pienaL * fx, L - pienaL, 0), CARD.x, k);
+    const y = tra(fissa(A / 2 - pienaA * fy, A - pienaA, 0), imp.cardY, k);
     ctx.save();
     rettangoloTondo(ctx, x, y, w, h, tra(0, CARD.r, k));
     ctx.clip();
@@ -525,7 +527,7 @@ export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
     testoSpaziato(ctx, "LIVELLO ZERO", MARGINE + 34, imp.logoY + 7, 13 * 0.14);
     ctx.globalAlpha = 1;
 
-    if (k < 0.999) copertinaInVolo(k);
+    if (k < 1) copertinaInVolo(k);
     else card(t, vita);
 
     if (reel && classifica) contoAllaRovescia(t);
