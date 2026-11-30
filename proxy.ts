@@ -30,6 +30,7 @@ const PRIMO_LIVELLO = new Set([
   "cerca",
   "chi-sono",
   "progetto",
+  "storie-prova",
   "en",
   "admin",
   "api",
