@@ -8,12 +8,12 @@ function testoPiano(nodo: Nodo): string {
   return nodo.type === "link" || nodo.type === "autolink" ? dentro : `${dentro}\n`;
 }
 
-/** "VOTO FINALE: x/10" nel testo, e nient'altro. Senza, niente voto. */
+/** "VOTO FINALE: x/10" o "VOTO: x/10" nel testo. Senza, niente voto. */
 export function leggiVoto(corpo: unknown): string | null {
   const radice = (corpo as { root?: Nodo } | null | undefined)?.root;
   if (!radice) return null;
   const trovato = testoPiano(radice).match(
-    /VOTO[ \t ]+FINALE[ \t ]*:[ \t ]*(10|\d(?:[.,]\d)?)[ \t ]*\/[ \t ]*10(?!\d)/i
+    /VOTO(?:[ \t ]+FINALE)?[ \t ]*:[ \t ]*(10|\d(?:[.,]\d)?)[ \t ]*\/[ \t ]*10(?!\d)/i
   );
   return trovato ? trovato[1] : null;
 }

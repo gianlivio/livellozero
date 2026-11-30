@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ALTEZZA,
-  DURATA,
+  DURATE,
   FPS,
   LARGHEZZA,
   preparaStoria,
@@ -53,11 +53,16 @@ export default function Storia({
   dati,
   url,
   nomeFile,
+  slugItaliano,
 }: {
   dati: DatiStoria;
   url: string;
   nomeFile: string;
+  slugItaliano: string;
 }) {
+  const durata = DURATE[dati.formato];
+  const scelta = (formato: string, lingua: string) =>
+    `/storie-prova?slug=${encodeURIComponent(slugItaliano)}&formato=${formato}&lingua=${lingua}`;
   const canvas = useRef<HTMLCanvasElement>(null);
   /** Da quando si conta il tempo dell'animazione: la registrazione riparte da 0. */
   const inizio = useRef(0);
@@ -184,7 +189,7 @@ export default function Storia({
         const partenza = performance.now();
         inizio.current = partenza;
         timer = window.setInterval(() => {
-          const quota = (performance.now() - partenza) / (DURATA * 1000);
+          const quota = (performance.now() - partenza) / (durata * 1000);
           setAvanzamento(Math.min(1, quota));
           if (quota >= 1 && r.state !== "inactive") r.stop();
         }, 50);
@@ -197,7 +202,7 @@ export default function Storia({
       setAvanzamento(null);
       setMessaggio((errore as Error).message);
     }
-  }, [nomeFile]);
+  }, [nomeFile, durata]);
 
   function scarica() {
     if (!video) return;
@@ -241,6 +246,26 @@ export default function Storia({
 
   return (
     <main className={stili.pagina}>
+      <nav className={stili.scelte} aria-label="Formato e lingua">
+        {(["reel", "storia"] as const).map((f) => (
+          <a
+            key={f}
+            href={scelta(f, dati.lingua)}
+            aria-current={f === dati.formato ? "page" : undefined}
+          >
+            {f === "reel" ? "Reel" : "Storia"}
+          </a>
+        ))}
+        {(["it", "en"] as const).map((l) => (
+          <a
+            key={l}
+            href={scelta(dati.formato, l)}
+            aria-current={l === dati.lingua ? "page" : undefined}
+          >
+            {l.toUpperCase()}
+          </a>
+        ))}
+      </nav>
       <canvas
         ref={canvas}
         width={LARGHEZZA}

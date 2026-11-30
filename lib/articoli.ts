@@ -26,6 +26,9 @@ export type Immagine = {
   alt: string;
   larghezza?: number | null;
   altezza?: number | null;
+  /** Punto focale scelto nel pannello, 0–100; null se non impostato. */
+  fuocoX?: number | null;
+  fuocoY?: number | null;
 };
 
 export type Autore = {
@@ -94,6 +97,8 @@ function mappaImmagine(
     alt: media.alt ?? "",
     larghezza: media.width,
     altezza: media.height,
+    fuocoX: media.focalX ?? null,
+    fuocoY: media.focalY ?? null,
   };
 }
 

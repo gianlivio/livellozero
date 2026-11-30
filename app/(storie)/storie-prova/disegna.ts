@@ -1,12 +1,18 @@
 import type { Lingua } from "@/lib/lingue";
 import type { Categoria } from "@/lib/sezioni";
 
+export type Formato = "storia" | "reel";
+
 export type DatiStoria = {
   lingua: Lingua;
+  formato: Formato;
   categoria: Categoria;
   sezione: string;
   titolo: string;
   copertina: string | null;
+  /** Punto focale della copertina, 0–100 come in Payload; null = centro. */
+  fuocoX: number | null;
+  fuocoY: number | null;
   minuti: number;
   data: string;
   voto: string | null;
@@ -25,24 +31,47 @@ const L = 360;
 const A = 640;
 export const LARGHEZZA = L * SCALA;
 export const ALTEZZA = A * SCALA;
-export const DURATA = 10;
 export const FPS = 30;
+/** Storia piu' corta e ferma; Reel con apertura, titolo animato e chiusura in loop. */
+export const DURATE: Record<Formato, number> = { storia: 8, reel: 10 };
 
-const ROSA = "#ff3dbe";
+/** Un colore per sezione: griglia, pavimento, bagliore, pixel, etichetta, voto. */
+const COLORI: Record<Categoria, string> = {
+  recensioni: "#ff3dbe",
+  consigli: "#3dd6ff",
+  classifiche: "#ffb23d",
+  riflessioni: "#a98bff",
+  approfondimenti: "#3ddc97",
+};
+
 const FONDO = "#22262a";
 const ORIZZONTE = 430;
 const MARGINE = 24;
-const ALTO = 76;
-const BASSO = A - 112;
-const COPERTINA = { x: MARGINE, y: 114, l: 312, a: 176, r: 8 };
 
-const rosa = (alfa: number) => `rgba(255, 61, 190, ${alfa})`;
-/** Un'onda che chiude il giro in DURATA secondi se i cicli sono interi. */
-const onda = (t: number, cicli: number) =>
-  Math.sin((t / DURATA) * cicli * Math.PI * 2);
-const parte = (n: number) => n - Math.floor(n);
+/**
+ * Impaginazione per formato. Nei Reel descrizione e pulsanti coprono il basso
+ * e il lato destro: testo piu' piccolo, colonna piu' stretta, niente sotto y 520.
+ */
+const IMPAGINAZIONE = {
+  storia: { logoY: 76, cardY: 114, colonna: L - MARGINE * 2, titolo: 26 },
+  reel: { logoY: 64, cardY: 106, colonna: 280, titolo: 23 },
+};
+const CARD = { x: MARGINE, l: 312, a: 176, r: 8 };
 
 type Ctx = CanvasRenderingContext2D;
+
+const fissa = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const morbido = (x: number) => {
+  x = fissa(x);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
+const tra = (a: number, b: number, k: number) => a + (b - a) * k;
+const parte = (n: number) => n - Math.floor(n);
+
+function colore(hex: string, alfa: number) {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alfa})`;
+}
 
 function tela(l: number, a: number): [HTMLCanvasElement, Ctx] {
   const c = document.createElement("canvas");
@@ -55,6 +84,7 @@ function tela(l: number, a: number): [HTMLCanvasElement, Ctx] {
 
 /** roundRect non c'e' sui Safari meno recenti. */
 function rettangoloTondo(ctx: Ctx, x: number, y: number, l: number, a: number, r: number) {
+  r = Math.max(0, Math.min(r, l / 2, a / 2));
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + l, y, x + l, y + a, r);
@@ -77,7 +107,6 @@ function righeTitolo(ctx: Ctx, titolo: string, larghezza: number, massimo: numbe
   const entra = (s: string) => ctx.measureText(s).width <= larghezza;
   const righe: string[] = [];
   let riga = "";
-  // Si va a capo sugli spazi normali: quelli non divisibili tengono insieme.
   for (let parola of titolo.trim().split(/[ \t\n]+/)) {
     const insieme = riga ? `${riga} ${parola}` : parola;
     if (entra(insieme)) {
@@ -103,164 +132,6 @@ function righeTitolo(ctx: Ctx, titolo: string, larghezza: number, massimo: numbe
   return [...righe.slice(0, massimo - 1), `${ultima}…`];
 }
 
-/** Logo e testi non si muovono: si disegnano una volta sola. */
-function stratoFisso(dati: DatiStoria, r: Risorse) {
-  const [c, ctx] = tela(LARGHEZZA, ALTEZZA);
-  ctx.scale(SCALA, SCALA);
-  ctx.textBaseline = "top";
-  ctx.shadowColor = "rgba(20, 22, 25, 0.9)";
-  ctx.shadowBlur = 8 * SCALA;
-
-  ctx.drawImage(r.logo, MARGINE, ALTO, 26, 26);
-  ctx.fillStyle = "#e5e8eb";
-  ctx.font = `800 13px ${r.archivo}`;
-  testoSpaziato(ctx, "LIVELLO ZERO", MARGINE + 34, ALTO + 7, 13 * 0.14);
-
-  let y = COPERTINA.y + COPERTINA.a + 14;
-  ctx.fillStyle = ROSA;
-  ctx.font = `600 11px ${r.archivo}`;
-  testoSpaziato(ctx, dati.sezione.toUpperCase(), MARGINE, y, 0.6);
-  y += 19;
-
-  ctx.fillStyle = "#ffffff";
-  ctx.font = `800 26px ${r.archivo}`;
-  const interlinea = 26 * 1.12;
-  for (const riga of righeTitolo(ctx, dati.titolo, L - MARGINE * 2, 5)) {
-    ctx.fillText(riga, MARGINE, y + 1);
-    y += interlinea;
-  }
-  y += 8;
-
-  if (dati.categoria === "recensioni" && dati.voto) {
-    const etichetta = `${dati.lingua === "it" ? "VOTO" : "SCORE"} ${dati.voto}/10`;
-    ctx.font = `800 14px ${r.archivo}`;
-    const larghezza = ctx.measureText(etichetta).width + 20;
-    ctx.save();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = ROSA;
-    rettangoloTondo(ctx, MARGINE, y, larghezza, 26, 5);
-    ctx.fill();
-    ctx.fillStyle = FONDO;
-    ctx.textBaseline = "middle";
-    ctx.fillText(etichetta, MARGINE + 10, y + 14);
-    ctx.restore();
-  } else {
-    const minuti =
-      dati.lingua === "it" ? `${dati.minuti} min di lettura` : `${dati.minuti} min read`;
-    ctx.fillStyle = "#98a2ab";
-    ctx.font = `400 11px ${r.mono}`;
-    ctx.fillText(
-      dati.minuti ? `${dati.data} · ${minuti}` : dati.data,
-      MARGINE,
-      y + 4
-    );
-  }
-
-  ctx.fillStyle = "#e5e8eb";
-  ctx.font = `600 13px ${r.archivo}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "bottom";
-  ctx.fillText(
-    dati.lingua === "it" ? "Leggi su livellozero.games" : "Read on livellozero.games",
-    L / 2,
-    BASSO
-  );
-  return c;
-}
-
-function griglia(ctx: Ctx, t: number) {
-  // Una cella ogni DURATA secondi.
-  const scorre = (t / DURATA) * 24;
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.045)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (let x = scorre - 24; x <= L; x += 24) {
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, A);
-  }
-  for (let y = scorre - 24; y <= A; y += 24) {
-    ctx.moveTo(0, y);
-    ctx.lineTo(L, y);
-  }
-  ctx.stroke();
-}
-
-function pavimento(ctx: Ctx, t: number, forza: number) {
-  const alto = A - ORIZZONTE;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(0, ORIZZONTE, L, alto);
-  ctx.clip();
-  ctx.strokeStyle = rosa(0.45 * forza);
-  ctx.lineWidth = 1;
-
-  ctx.beginPath();
-  for (let i = -16; i <= 16; i++) {
-    ctx.moveTo(L / 2 + i * 5, ORIZZONTE);
-    ctx.lineTo(L / 2 + i * 75, A);
-  }
-  ctx.stroke();
-
-  // Linee a distanza costante sul terreno: sullo schermo vanno come 1/distanza.
-  // La fase le porta avanti, verso chi guarda, due linee al secondo.
-  const fase = parte(t * 2);
-  for (let k = 0; k < 40; k++) {
-    const y = ORIZZONTE + alto / (1 + (k - fase) * 0.32);
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(L, y);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function bagliore(ctx: Ctx, t: number, forza: number) {
-  const alfa = (0.32 + 0.1 * onda(t, 2)) * forza;
-  ctx.save();
-  ctx.translate(L / 2, ORIZZONTE);
-  ctx.scale(1, 0.32);
-  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 240);
-  g.addColorStop(0, rosa(alfa));
-  g.addColorStop(1, rosa(0));
-  ctx.fillStyle = g;
-  ctx.fillRect(-240, -240, 480, 480);
-  ctx.restore();
-}
-
-function sole(ctx: Ctx, t: number) {
-  const raggio = 112;
-  const cima = ORIZZONTE - raggio;
-  ctx.save();
-  ctx.beginPath();
-  ctx.arc(L / 2, ORIZZONTE, raggio, Math.PI, Math.PI * 2);
-  ctx.clip();
-  const g = ctx.createLinearGradient(0, cima, 0, ORIZZONTE);
-  g.addColorStop(0, "rgba(255, 196, 110, 0.7)");
-  g.addColorStop(1, rosa(0.7));
-  ctx.fillStyle = g;
-  // Righe che scendono; i vuoti si allargano verso l'orizzonte.
-  const passo = 12;
-  const fase = parte(t * 0.8) * passo;
-  for (let y = cima - passo + fase; y < ORIZZONTE; y += passo) {
-    const vuoto = 1 + 6 * Math.max(0, (y - cima) / raggio);
-    ctx.fillRect(0, y, L, passo - vuoto);
-  }
-  ctx.restore();
-}
-
-function numero(ctx: Ctx, t: number, testo: string, font: string) {
-  ctx.save();
-  ctx.translate(262, 396 + 8 * onda(t, 3));
-  ctx.rotate(0.07 * onda(t, 2));
-  ctx.font = `800 230px ${font}`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.strokeStyle = rosa(0.5);
-  ctx.lineWidth = 2;
-  ctx.strokeText(testo, 0, 0);
-  ctx.restore();
-}
-
 /** Il numero della classifica preso dal titolo ("top 5", "i miei 3"), o 1. */
 function numeroDelTitolo(titolo: string) {
   const trovato =
@@ -268,129 +139,397 @@ function numeroDelTitolo(titolo: string) {
   return trovato ? trovato[1] : "1";
 }
 
-function fascia(ctx: Ctx, t: number) {
-  const alta = 190;
-  const y = -alta + parte((t / DURATA) * 2) * (A + alta);
-  const g = ctx.createLinearGradient(0, y, 0, y + alta);
-  g.addColorStop(0, "rgba(255, 255, 255, 0)");
-  g.addColorStop(0.5, "rgba(255, 190, 232, 0.13)");
-  g.addColorStop(1, "rgba(255, 255, 255, 0)");
-  ctx.fillStyle = g;
-  ctx.fillRect(0, y, L, alta);
-}
-
-/** Posizione, lato, giri in DURATA secondi e partenza degli otto pixel. */
-const PIXEL = [
-  [30, 3, 1, 0.05],
-  [78, 2, 2, 0.62],
-  [121, 4, 1, 0.38],
-  [166, 2, 1, 0.81],
-  [214, 3, 2, 0.17],
-  [255, 2, 1, 0.55],
-  [301, 4, 1, 0.9],
-  [338, 3, 2, 0.31],
-];
-
-function pixel(ctx: Ctx, t: number, scendono: boolean) {
-  for (const [x, lato, giri, partenza] of PIXEL) {
-    const p = parte((t / DURATA) * giri + partenza);
-    const y = scendono ? p * A : A - p * A;
-    // Sfumano alle estremita', cosi' non compaiono di colpo.
-    ctx.fillStyle = rosa(0.8 * Math.sin(p * Math.PI));
-    ctx.fillRect(x, y, lato, lato);
-  }
-}
-
-/**
- * La copertina che galleggia. Il canvas 2D non ha il 3D: l'immagine si
- * proietta a strisce verticali, ciascuna con la sua altezza.
- */
-function copertina(ctx: Ctx, t: number, off: [HTMLCanvasElement, Ctx], img: HTMLImageElement | null) {
-  const [tavola, c] = off;
-  const { x, y, l, a, r } = COPERTINA;
-
-  c.setTransform(SCALA, 0, 0, SCALA, 0, 0);
-  c.clearRect(0, 0, l, a);
-  c.save();
-  rettangoloTondo(c, 0, 0, l, a, r);
-  c.clip();
-  c.fillStyle = "#2a2f35";
-  c.fillRect(0, 0, l, a);
-  if (img) {
-    // Come object-fit: cover.
-    const k = Math.max(l / img.naturalWidth, a / img.naturalHeight);
-    const il = img.naturalWidth * k;
-    const ia = img.naturalHeight * k;
-    c.drawImage(img, (l - il) / 2, (a - ia) / 2, il, ia);
-  }
-  // Il riflesso passa nella prima parte di ogni mezzo giro, poi aspetta.
-  const passa = parte((t / DURATA) * 2) / 0.45;
-  if (passa < 1) {
-    c.translate(-120 + passa * (l + 240), a / 2);
-    c.rotate(0.35);
-    const g = c.createLinearGradient(-45, 0, 45, 0);
-    g.addColorStop(0, "rgba(255, 255, 255, 0)");
-    g.addColorStop(0.5, "rgba(255, 255, 255, 0.28)");
-    g.addColorStop(1, "rgba(255, 255, 255, 0)");
-    c.fillStyle = g;
-    c.fillRect(-45, -a, 90, a * 2);
-  }
-  c.restore();
-
-  const angolo = 0.13 * onda(t, 2);
-  const fuoco = 700;
-  const strisce = 104;
-  const proietta = (u: number) => {
-    const s = fuoco / (fuoco + u * Math.sin(angolo));
-    return { x: u * Math.cos(angolo) * s, s };
+/** Il voto come numero, piu' come riscriverlo con il separatore della lingua. */
+function leggiNumeroVoto(voto: string, lingua: Lingua) {
+  const valore = Number.parseFloat(voto.replace(",", "."));
+  const decimali = /[.,]/.test(voto) ? 1 : 0;
+  const separatore = lingua === "it" ? "," : ".";
+  return {
+    valore,
+    scrivi: (v: number) => v.toFixed(decimali).replace(".", separatore),
   };
-  ctx.save();
-  ctx.translate(x + l / 2, y + a / 2 + 4 * onda(t, 3));
-  ctx.rotate(0.012 * onda(t, 1));
-  for (let i = 0; i < strisce; i++) {
-    const u = -l / 2 + (i * l) / strisce;
-    const da = proietta(u);
-    const fino = proietta(u + l / strisce);
-    const altezza = a * ((da.s + fino.s) / 2);
-    // Un filo di sovrapposizione chiude le fessure fra una striscia e l'altra.
-    const larghezza = fino.x - da.x + (i < strisce - 1 ? 0.4 : 0);
-    ctx.drawImage(
-      tavola,
-      (i * tavola.width) / strisce,
-      0,
-      tavola.width / strisce,
-      tavola.height,
-      da.x,
-      -altezza / 2,
-      larghezza,
-      altezza
-    );
-  }
-  ctx.restore();
 }
 
 /** Prepara cio' che non cambia e restituisce il disegno di un istante t. */
 export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
-  const fisso = stratoFisso(dati, r);
-  const off = tela(COPERTINA.l * SCALA, COPERTINA.a * SCALA);
-  const cifra = numeroDelTitolo(dati.titolo);
+  const reel = dati.formato === "reel";
+  const durata = DURATE[dati.formato];
+  const imp = IMPAGINAZIONE[dati.formato];
+  const accento = COLORI[dati.categoria];
   const riflessioni = dati.categoria === "riflessioni";
+  const classifica = dati.categoria === "classifiche";
+  const cifra = numeroDelTitolo(dati.titolo);
+  const fx = (dati.fuocoX ?? 50) / 100;
+  const fy = (dati.fuocoY ?? 50) / 100;
 
+  /** Un'onda che chiude il giro nella durata se i cicli sono interi. */
+  const onda = (t: number, cicli: number) =>
+    Math.sin((t / durata) * cicli * Math.PI * 2);
+
+  // --- Testi: misure fatte una volta sola -----------------------------------
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.font = `800 ${imp.titolo}px ${r.archivo}`;
+  const interlinea = imp.titolo * 1.12;
+  const yEtichetta = imp.cardY + CARD.a + 14;
+  const yTitolo = yEtichetta + 19;
+  const spazio = ctx.measureText(" ").width;
+  const parole: { testo: string; x: number; y: number }[] = [];
+  const righe = righeTitolo(ctx, dati.titolo, imp.colonna, 5);
+  righe.forEach((riga, i) => {
+    let x = MARGINE;
+    for (const p of riga.split(" ")) {
+      parole.push({ testo: p, x, y: yTitolo + i * interlinea + 1 });
+      x += ctx.measureText(p).width + spazio;
+    }
+  });
+  const yMeta = yTitolo + righe.length * interlinea + 8;
+  const voto =
+    dati.categoria === "recensioni" && dati.voto
+      ? leggiNumeroVoto(dati.voto, dati.lingua)
+      : null;
+  const minuti =
+    dati.lingua === "it" ? `${dati.minuti} min di lettura` : `${dati.minuti} min read`;
+  const meta = dati.minuti ? `${dati.data} · ${minuti}` : dati.data;
+  const invito =
+    dati.lingua === "it" ? "Leggi su livellozero.games" : "Read on livellozero.games";
+
+  // Tempi del Reel: il titolo parte dopo l'apertura (e nelle classifiche dopo
+  // il conto alla rovescia), poi voto o data, poi l'invito.
+  const partenza = reel ? (classifica ? 4 : 3) : 0;
+  const dopoTitolo = partenza + parole.length * 0.12 + 0.3;
+
+  // --- Sfondo ----------------------------------------------------------------
+  function griglia(t: number) {
+    const scorre = parte(t / durata) * 24;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.045)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = scorre - 24; x <= L; x += 24) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, A);
+    }
+    for (let y = scorre - 24; y <= A; y += 24) {
+      ctx.moveTo(0, y);
+      ctx.lineTo(L, y);
+    }
+    ctx.stroke();
+  }
+
+  function pavimento(t: number, forza: number) {
+    const alto = A - ORIZZONTE;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, ORIZZONTE, L, alto);
+    ctx.clip();
+    ctx.strokeStyle = colore(accento, 0.45 * forza);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let i = -16; i <= 16; i++) {
+      ctx.moveTo(L / 2 + i * 5, ORIZZONTE);
+      ctx.lineTo(L / 2 + i * 75, A);
+    }
+    ctx.stroke();
+    // Linee a distanza costante sul terreno: sullo schermo vanno come 1/distanza.
+    const fase = parte(t * 2);
+    for (let k = 0; k < 40; k++) {
+      const y = ORIZZONTE + alto / (1 + (k - fase) * 0.32);
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(L, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function bagliore(t: number, forza: number) {
+    const alfa = (0.32 + 0.1 * onda(t, 2)) * forza;
+    ctx.save();
+    ctx.translate(L / 2, ORIZZONTE);
+    ctx.scale(1, 0.32);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 240);
+    g.addColorStop(0, colore(accento, alfa));
+    g.addColorStop(1, colore(accento, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(-240, -240, 480, 480);
+    ctx.restore();
+  }
+
+  /** Notizie: sole a righe dietro l'orizzonte, tenue per non disturbare il titolo. */
+  function sole(t: number) {
+    const raggio = 92;
+    const cima = ORIZZONTE - raggio;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(L / 2, ORIZZONTE, raggio, Math.PI, Math.PI * 2);
+    ctx.clip();
+    const g = ctx.createLinearGradient(0, cima, 0, ORIZZONTE);
+    g.addColorStop(0, colore(accento, 0.32));
+    g.addColorStop(1, colore(accento, 0.12));
+    ctx.fillStyle = g;
+    const passo = 12;
+    const fase = parte(t * 0.8) * passo;
+    for (let y = cima - passo + fase; y < ORIZZONTE; y += passo) {
+      const vuoto = 1 + 6 * Math.max(0, (y - cima) / raggio);
+      ctx.fillRect(0, y, L, passo - vuoto);
+    }
+    ctx.restore();
+  }
+
+  function numero(t: number) {
+    ctx.save();
+    ctx.translate(262, 396 + 8 * onda(t, 3));
+    ctx.rotate(0.07 * onda(t, 2));
+    ctx.font = `800 230px ${r.archivo}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.strokeStyle = colore(accento, 0.5);
+    ctx.lineWidth = 2;
+    ctx.strokeText(cifra, 0, 0);
+    ctx.restore();
+  }
+
+  /** Approfondimenti: una fascia di luce che scorre dall'alto. */
+  function fascia(t: number) {
+    const alta = 190;
+    const y = -alta + parte((t / durata) * 2) * (A + alta);
+    const g = ctx.createLinearGradient(0, y, 0, y + alta);
+    g.addColorStop(0, colore(accento, 0));
+    g.addColorStop(0.5, colore(accento, 0.13));
+    g.addColorStop(1, colore(accento, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, y, L, alta);
+  }
+
+  /** Posizione, lato, giri nella durata e partenza degli otto pixel. */
+  const PIXEL = [
+    [30, 3, 1, 0.05],
+    [78, 2, 2, 0.62],
+    [121, 4, 1, 0.38],
+    [166, 2, 1, 0.81],
+    [214, 3, 2, 0.17],
+    [255, 2, 1, 0.55],
+    [301, 4, 1, 0.9],
+    [338, 3, 2, 0.31],
+  ];
+
+  function pixel(t: number) {
+    for (const [x, lato, giri, inizio] of PIXEL) {
+      const p = parte((t / durata) * giri + inizio);
+      const y = riflessioni ? p * A : A - p * A;
+      ctx.fillStyle = colore(accento, 0.8 * Math.sin(p * Math.PI));
+      ctx.fillRect(x, y, lato, lato);
+    }
+  }
+
+  // --- Copertina -------------------------------------------------------------
+  const [tavola, c] = tela(CARD.l * SCALA, CARD.a * SCALA);
+
+  /** L'immagine come object-fit: cover, centrata sul punto focale. */
+  function riempi(cc: Ctx, x: number, y: number, l: number, a: number) {
+    const img = r.copertina;
+    if (!img) return;
+    const k = Math.max(l / img.naturalWidth, a / img.naturalHeight);
+    const il = img.naturalWidth * k;
+    const ia = img.naturalHeight * k;
+    const ox = fissa(l / 2 - il * fx, l - il, 0);
+    const oy = fissa(a / 2 - ia * fy, a - ia, 0);
+    cc.drawImage(img, x + ox, y + oy, il, ia);
+  }
+
+  /** La card che galleggia. Il canvas 2D non ha il 3D: si proietta a strisce. */
+  function card(t: number, vita: number) {
+    const { l, a, r: raggio } = CARD;
+    const y0 = imp.cardY;
+    c.setTransform(SCALA, 0, 0, SCALA, 0, 0);
+    c.clearRect(0, 0, l, a);
+    c.save();
+    rettangoloTondo(c, 0, 0, l, a, raggio);
+    c.clip();
+    c.fillStyle = "#2a2f35";
+    c.fillRect(0, 0, l, a);
+    riempi(c, 0, 0, l, a);
+    const passa = parte((t / durata) * 2) / 0.45;
+    if (passa < 1) {
+      c.translate(-120 + passa * (l + 240), a / 2);
+      c.rotate(0.35);
+      const g = c.createLinearGradient(-45, 0, 45, 0);
+      g.addColorStop(0, "rgba(255, 255, 255, 0)");
+      g.addColorStop(0.5, "rgba(255, 255, 255, 0.28)");
+      g.addColorStop(1, "rgba(255, 255, 255, 0)");
+      c.fillStyle = g;
+      c.fillRect(-45, -a, 90, a * 2);
+    }
+    c.restore();
+
+    // vita: 0 = ferma e dritta (per agganciarsi all'apertura del Reel), 1 = viva.
+    const angolo = 0.13 * onda(t, 2) * vita;
+    const fuoco = 700;
+    const strisce = 104;
+    const proietta = (u: number) => {
+      const s = fuoco / (fuoco + u * Math.sin(angolo));
+      return { x: u * Math.cos(angolo) * s, s };
+    };
+    ctx.save();
+    ctx.translate(CARD.x + l / 2, y0 + a / 2 + 4 * onda(t, 3) * vita);
+    ctx.rotate(0.012 * onda(t, 1) * vita);
+    for (let i = 0; i < strisce; i++) {
+      const u = -l / 2 + (i * l) / strisce;
+      const da = proietta(u);
+      const fino = proietta(u + l / strisce);
+      const altezza = a * ((da.s + fino.s) / 2);
+      const larghezza = fino.x - da.x + (i < strisce - 1 ? 0.4 : 0);
+      ctx.drawImage(
+        tavola,
+        (i * tavola.width) / strisce,
+        0,
+        tavola.width / strisce,
+        tavola.height,
+        da.x,
+        -altezza / 2,
+        larghezza,
+        altezza
+      );
+    }
+    ctx.restore();
+  }
+
+  /** Apertura e chiusura del Reel: la copertina tra tutto schermo e card. */
+  function copertinaInVolo(k: number) {
+    const { l, a } = CARD;
+    const pienaA = A * 1.35;
+    const pienaL = (pienaA * l) / a;
+    const w = tra(pienaL, l, k);
+    const h = tra(pienaA, a, k);
+    const x = tra(L / 2 - pienaL * fx, CARD.x, k);
+    const y = tra(A / 2 - pienaA * fy, imp.cardY, k);
+    ctx.save();
+    rettangoloTondo(ctx, x, y, w, h, tra(0, CARD.r, k));
+    ctx.clip();
+    ctx.fillStyle = "#2a2f35";
+    ctx.fillRect(x, y, w, h);
+    riempi(ctx, x, y, w, h);
+    ctx.restore();
+  }
+
+  // --- Testi -----------------------------------------------------------------
+  function testi(t: number, chiusura: number) {
+    const vis = (da: number, lungo: number) =>
+      reel ? fissa((t - da) / lungo) * (1 - chiusura) : 1;
+    ctx.save();
+    ctx.textBaseline = "top";
+    ctx.shadowColor = "rgba(20, 22, 25, 0.9)";
+    ctx.shadowBlur = 8 * SCALA;
+
+    ctx.globalAlpha = vis(partenza - 0.3, 0.4);
+    ctx.fillStyle = accento;
+    ctx.font = `600 11px ${r.archivo}`;
+    testoSpaziato(ctx, dati.sezione.toUpperCase(), MARGINE, yEtichetta, 0.6);
+
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `800 ${imp.titolo}px ${r.archivo}`;
+    parole.forEach((p, i) => {
+      const a = vis(partenza + i * 0.12, 0.25);
+      if (a <= 0) return;
+      ctx.globalAlpha = a;
+      ctx.fillText(p.testo, p.x, p.y + (1 - a) * 10);
+    });
+
+    ctx.globalAlpha = vis(dopoTitolo, 0.3);
+    if (voto) {
+      const v = reel ? voto.valore * morbido((t - dopoTitolo) / 1.2) : voto.valore;
+      const etichetta = `${dati.lingua === "it" ? "VOTO" : "SCORE"} ${voto.scrivi(v)}/10`;
+      const finale = `${dati.lingua === "it" ? "VOTO" : "SCORE"} ${voto.scrivi(voto.valore)}/10`;
+      ctx.font = `800 14px ${r.archivo}`;
+      // La larghezza e' quella del voto finale: il riquadro non balla mentre sale.
+      const larghezza = ctx.measureText(finale).width + 20;
+      ctx.shadowBlur = 0;
+      ctx.fillStyle = accento;
+      rettangoloTondo(ctx, MARGINE, yMeta, larghezza, 26, 5);
+      ctx.fill();
+      ctx.fillStyle = FONDO;
+      ctx.textBaseline = "middle";
+      ctx.fillText(etichetta, MARGINE + 10, yMeta + 14);
+      ctx.textBaseline = "top";
+      ctx.shadowBlur = 8 * SCALA;
+    } else {
+      ctx.fillStyle = "#98a2ab";
+      ctx.font = `400 11px ${r.mono}`;
+      ctx.fillText(meta, MARGINE, yMeta + 4);
+    }
+
+    ctx.globalAlpha = vis(dopoTitolo + 1.2, 0.4);
+    ctx.fillStyle = "#e5e8eb";
+    ctx.font = `600 13px ${r.archivo}`;
+    if (reel) {
+      ctx.fillText(invito, MARGINE, yMeta + 44);
+    } else {
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText(invito, L / 2, A - 112);
+    }
+    ctx.restore();
+  }
+
+  /** Classifiche, solo nel Reel: 3, 2, 1 prima del titolo. */
+  function contoAllaRovescia(t: number) {
+    const dentro = t - 3;
+    if (dentro < 0 || dentro >= 1) return;
+    const passo = 1 / 3;
+    const n = 3 - Math.floor(dentro / passo);
+    const p = parte(dentro / passo);
+    ctx.save();
+    ctx.globalAlpha = 1 - p;
+    ctx.translate(L / 2, 400);
+    ctx.scale(1 + p * 0.25, 1 + p * 0.25);
+    ctx.font = `800 200px ${r.archivo}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.strokeStyle = accento;
+    ctx.lineWidth = 3;
+    ctx.strokeText(String(n), 0, 0);
+    ctx.restore();
+  }
+
+  // --- Un istante --------------------------------------------------------------
   return (secondi: number) => {
-    const t = secondi % DURATA;
+    const t = secondi % durata;
+    // Reel: 0–3,2 s la copertina arretra fino alla card; negli ultimi 0,8 s
+    // rientra, cosi' l'ultimo fotogramma coincide con il primo.
+    const chiusura = reel ? morbido((t - (durata - 0.8)) / 0.8) : 0;
+    const k = reel ? fissa(morbido((t - 0.2) / 3) - chiusura) : 1;
+    const scena = reel ? fissa((t - 1.6) / 1.2) * (1 - chiusura) : 1;
+    const vita = reel ? fissa((t - 3.2) / 1) * fissa((durata - 0.8 - t) / 0.6) : 1;
     const forza = riflessioni ? 0.5 : 1;
+
     ctx.setTransform(SCALA, 0, 0, SCALA, 0, 0);
+    ctx.globalAlpha = 1;
     ctx.fillStyle = FONDO;
     ctx.fillRect(0, 0, L, A);
-    griglia(ctx, t);
-    if (dati.categoria === "approfondimenti") fascia(ctx, t);
-    if (dati.categoria === "consigli") sole(ctx, t);
-    bagliore(ctx, t, forza);
-    pavimento(ctx, t, forza);
-    if (dati.categoria === "classifiche") numero(ctx, t, cifra, r.archivo);
-    pixel(ctx, t, riflessioni);
-    copertina(ctx, t, off, r.copertina);
+
+    ctx.globalAlpha = scena;
+    griglia(t);
+    if (dati.categoria === "approfondimenti") fascia(t);
+    if (dati.categoria === "consigli") sole(t);
+    bagliore(t, forza);
+    pavimento(t, forza);
+    if (classifica) {
+      ctx.globalAlpha = scena * (reel ? fissa((t - 4) / 0.5) : 1);
+      numero(t);
+      ctx.globalAlpha = scena;
+    }
+    pixel(t);
+    ctx.drawImage(r.logo, MARGINE, imp.logoY, 26, 26);
+    ctx.fillStyle = "#e5e8eb";
+    ctx.font = `800 13px ${r.archivo}`;
+    ctx.textBaseline = "top";
+    testoSpaziato(ctx, "LIVELLO ZERO", MARGINE + 34, imp.logoY + 7, 13 * 0.14);
+    ctx.globalAlpha = 1;
+
+    if (k < 0.999) copertinaInVolo(k);
+    else card(t, vita);
+
+    if (reel && classifica) contoAllaRovescia(t);
+    testi(t, chiusura);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(fisso, 0, 0);
   };
 }

@@ -56,3 +56,25 @@
   font-size: 14px;
   overflow-wrap: anywhere;
 }
+
+.scelte {
+  display: flex;
+  gap: 8px;
+  width: min(100%, 360px);
+}
+
+.scelte a {
+  flex: 1;
+  padding: 10px 0;
+  border: 1px solid #3b434b;
+  border-radius: 8px;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+}
+
+.scelte a[aria-current="page"] {
+  background: #e5e8eb;
+  color: #22262a;
+  font-weight: 600;
+}

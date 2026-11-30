@@ -11,6 +11,7 @@ import {
 import type { Lingua } from "@/lib/lingue";
 import { urlArticolo } from "@/lib/sito";
 import Storia from "./Storia";
+import type { Formato } from "./disegna";
 import { leggiVoto } from "./voto";
 import stili from "./storie.module.css";
 
@@ -28,7 +29,8 @@ function Avviso({ testo }: { testo: string }) {
     <main className={stili.pagina}>
       <p>{testo}</p>
       <p className={stili.nota}>
-        Indirizzo: /storie-prova?slug=slug-italiano&amp;lingua=it (oppure en)
+        Indirizzo: /storie-prova?slug=slug-italiano&amp;formato=reel (oppure
+        storia)&amp;lingua=it (oppure en)
       </p>
     </main>
   );
@@ -41,7 +43,11 @@ export default async function PaginaStorieProva({
 }) {
   await soloUtenti();
 
-  const { slug, lingua: richiesta = "it" } = await searchParams;
+  const {
+    slug,
+    lingua: richiesta = "it",
+    formato: formatoRichiesto = "reel",
+  } = await searchParams;
   if (typeof slug !== "string" || !slug) {
     return <Avviso testo="Manca lo slug italiano dell'articolo." />;
   }
@@ -49,6 +55,10 @@ export default async function PaginaStorieProva({
     return <Avviso testo='La lingua deve essere "it" oppure "en".' />;
   }
   const lingua: Lingua = richiesta;
+  if (formatoRichiesto !== "reel" && formatoRichiesto !== "storia") {
+    return <Avviso testo='Il formato deve essere "reel" oppure "storia".' />;
+  }
+  const formato: Formato = formatoRichiesto;
 
   // Lo slug nell'indirizzo e' sempre quello italiano: da li' si risale a quello
   // della lingua chiesta. slugGemello risponde solo per cio' che e' pubblicato,
@@ -68,15 +78,19 @@ export default async function PaginaStorieProva({
 
   return (
     <Storia
-      key={`${lingua}/${articolo.slug}`}
+      key={`${formato}/${lingua}/${articolo.slug}`}
       url={urlArticolo(articolo.slug, lingua)}
-      nomeFile={`storia-${articolo.slug.slice(0, 60)}-${lingua}`}
+      nomeFile={`${formato}-${articolo.slug.slice(0, 60)}-${lingua}`}
+      slugItaliano={slug}
       dati={{
         lingua,
+        formato,
         categoria: articolo.categoria,
         sezione: nomeCategoria(articolo.categoria, lingua),
         titolo: articolo.titolo,
         copertina: articolo.copertina?.url ?? null,
+        fuocoX: articolo.copertina?.fuocoX ?? null,
+        fuocoY: articolo.copertina?.fuocoY ?? null,
         minuti: articolo.minuti,
         data: dataLeggibile(articolo.data, lingua),
         voto: voto && lingua === "en" ? voto.replace(",", ".") : voto,
