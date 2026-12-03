@@ -245,6 +245,16 @@ export default function Storia({
       // Il tempo dell'animazione riparte da zero prima di avviare la
       // registrazione, cosi' il primo fotogramma e' gia' quello iniziale; il
       // timer parte qui e non in onstart, che su qualche browser puo' mancare.
+      // Si ridisegna dai testi attuali: l'anteprima si aggiorna con un attimo
+      // di ritardo e la ripresa non deve partire col testo vecchio.
+      const pronte = risorse.current;
+      if (pronte) {
+        ridisegna.current = preparaStoria(
+          pronte.ctx,
+          { ...datiIniziali.current, titolo: testi.titolo, sommario: testi.sommario },
+          pronte.r
+        );
+      }
       const partenza = performance.now();
       inizio.current = partenza;
       ridisegna.current?.(0);
@@ -263,7 +273,7 @@ export default function Storia({
       setAvanzamento(null);
       setMessaggio((errore as Error).message);
     }
-  }, [nomeFile, durata]);
+  }, [nomeFile, durata, testi.titolo, testi.sommario]);
 
   function scarica() {
     if (!video) return;
@@ -345,7 +355,7 @@ export default function Storia({
           {modifica ? "Chiudi modifica" : "Modifica testi"}
         </button>
         {modifica && (
-          <div className={stili.campi}>
+          <fieldset className={stili.campi} disabled={registra}>
             <label>
               Titolo nel video
               <textarea
@@ -388,7 +398,7 @@ export default function Storia({
               Le modifiche valgono solo per questo video: l&apos;articolo sul sito
               non cambia.
             </p>
-          </div>
+          </fieldset>
         )}
         <button type="button" onClick={crea} disabled={!pronto || registra}>
           {registra ? "Registro…" : "Crea video"}
