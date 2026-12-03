@@ -316,7 +316,7 @@ export default function Storia({
 
   return (
     <main className={stili.pagina}>
-      <nav className={stili.scelte} aria-label="Formato e lingua">
+      <nav className={stili.scelte} aria-label="Formato">
         {(["reel", "storia"] as const).map((f) => (
           <a
             key={f}
@@ -324,15 +324,6 @@ export default function Storia({
             aria-current={f === dati.formato ? "page" : undefined}
           >
             {f === "reel" ? "Reel" : "Storia"}
-          </a>
-        ))}
-        {(["it", "en"] as const).map((l) => (
-          <a
-            key={l}
-            href={scelta(dati.formato, l)}
-            aria-current={l === dati.lingua ? "page" : undefined}
-          >
-            {l.toUpperCase()}
           </a>
         ))}
       </nav>
