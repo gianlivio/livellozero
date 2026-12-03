@@ -22,6 +22,7 @@ async function soloUtenti() {
   const payload = await getPayload({ config: await config });
   const { user } = await payload.auth({ headers: await headers() });
   if (!user) notFound();
+  return payload;
 }
 
 function Avviso({ testo }: { testo: string }) {
@@ -41,14 +42,23 @@ export default async function PaginaStorieProva({
 }: {
   searchParams: Promise<Parametri>;
 }) {
-  await soloUtenti();
+  const payload = await soloUtenti();
 
   const {
-    slug,
+    id,
+    slug: slugIndirizzo,
     lingua: richiesta = "it",
     formato: formatoRichiesto = "reel",
   } = await searchParams;
-  if (typeof slug !== "string" || !slug) {
+  // Dal pannello arriva l'id dell'articolo: se ne ricava lo slug italiano.
+  let slug = typeof slugIndirizzo === "string" ? slugIndirizzo : "";
+  if (!slug && typeof id === "string" && id) {
+    const doc = await payload
+      .findByID({ collection: "articoli", id, locale: "it", depth: 0 })
+      .catch(() => null);
+    slug = typeof doc?.slug === "string" ? doc.slug : "";
+  }
+  if (!slug) {
     return <Avviso testo="Manca lo slug italiano dell'articolo." />;
   }
   if (richiesta !== "it" && richiesta !== "en") {

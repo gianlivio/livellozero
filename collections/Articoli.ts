@@ -227,6 +227,15 @@ export const Articoli: CollectionConfig = {
       },
     },
     {
+      // Solo interfaccia: nessuna colonna nel database, nessuna migrazione.
+      name: 'storieInstagram',
+      type: 'ui',
+      admin: {
+        position: 'sidebar',
+        components: { Field: '/components/StorieInstagram#default' },
+      },
+    },
+    {
       name: 'sommario',
       localized: true,
       type: 'textarea',
