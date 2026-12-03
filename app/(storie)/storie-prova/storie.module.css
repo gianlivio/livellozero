@@ -78,3 +78,33 @@
   color: #22262a;
   font-weight: 600;
 }
+
+.comandi button.secondario {
+  background: transparent;
+  border: 1px solid #3b434b;
+  color: inherit;
+}
+
+.campi {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.campi label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+  color: #c4cad0;
+}
+
+.campi textarea {
+  padding: 10px;
+  border: 1px solid #3b434b;
+  border-radius: 8px;
+  background: #1a1d20;
+  color: #e5e8eb;
+  font: 16px system-ui, sans-serif;
+  resize: vertical;
+}

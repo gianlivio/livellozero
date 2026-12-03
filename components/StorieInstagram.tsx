@@ -44,8 +44,6 @@ export default function StorieInstagram() {
       <strong>Instagram</strong>
       {link("reel", "it", "Crea Reel")}
       {link("storia", "it", "Crea storia")}
-      {link("reel", "en", "Crea Reel in inglese")}
-      {link("storia", "en", "Crea storia in inglese")}
     </div>
   );
 }

@@ -90,6 +90,9 @@ export default async function PaginaStorieProva({
     <Storia
       key={`${formato}/${lingua}/${articolo.slug}`}
       url={urlArticolo(articolo.slug, lingua)}
+      didascalia={`${articolo.titolo}\n\n${articolo.sommario}\n\n${
+        lingua === "it" ? "Articolo completo: link in bio." : "Full article: link in bio."
+      }`}
       nomeFile={`${formato}-${articolo.slug.slice(0, 60)}-${lingua}`}
       slugItaliano={slug}
       dati={{
@@ -98,6 +101,7 @@ export default async function PaginaStorieProva({
         categoria: articolo.categoria,
         sezione: nomeCategoria(articolo.categoria, lingua),
         titolo: articolo.titolo,
+        sommario: articolo.sommario,
         copertina: articolo.copertina?.url ?? null,
         fuocoX: articolo.copertina?.fuocoX ?? null,
         fuocoY: articolo.copertina?.fuocoY ?? null,

@@ -9,6 +9,7 @@ export type DatiStoria = {
   categoria: Categoria;
   sezione: string;
   titolo: string;
+  sommario: string;
   copertina: string | null;
   /** Punto focale della copertina, 0–100 come in Payload; null = centro. */
   fuocoX: number | null;
@@ -32,8 +33,17 @@ const A = 640;
 export const LARGHEZZA = L * SCALA;
 export const ALTEZZA = A * SCALA;
 export const FPS = 30;
-/** Storia piu' corta e ferma; Reel con apertura, titolo animato e chiusura in loop. */
-export const DURATE: Record<Formato, number> = { storia: 8, reel: 10 };
+/**
+ * Storia corta e ferma. Reel in tre scene: copertina e titolo, sommario,
+ * invito al link in bio; poi la chiusura riporta al primo fotogramma.
+ */
+export const DURATE: Record<Formato, number> = { storia: 8, reel: 16 };
+/** Inizio delle scene del Reel dopo la prima, in secondi. */
+const SCENA_SOMMARIO = 8.5;
+const SCENA_INVITO = 13.5;
+/** Tra una parola del titolo e la successiva; tutto il titolo entra in 1,8 s. */
+const PASSO_PAROLE = 0.12;
+const TITOLO_MASSIMO = 1.8;
 
 /** Un colore per sezione: griglia, pavimento, bagliore, pixel, etichetta, voto. */
 const COLORI: Record<Categoria, string> = {
@@ -196,7 +206,17 @@ export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
   // Tempi del Reel: il titolo parte dopo l'apertura (e nelle classifiche dopo
   // il conto alla rovescia), poi voto o data, poi l'invito.
   const partenza = reel ? (classifica ? 4 : 3) : 0;
-  const dopoTitolo = partenza + parole.length * 0.12 + 0.3;
+  const passoParole = Math.min(PASSO_PAROLE, TITOLO_MASSIMO / Math.max(1, parole.length));
+  const dopoTitolo = partenza + parole.length * passoParole + 0.3;
+
+  // Seconda scena del Reel: il sommario, a righe.
+  ctx.font = `600 19px ${r.archivo}`;
+  const righeSommario = reel ? righeTitolo(ctx, dati.sommario, imp.colonna, 11) : [];
+  const etichettaSommario = dati.lingua === "it" ? "IN BREVE" : "IN SHORT";
+  const invitoReel =
+    dati.lingua === "it"
+      ? ["Leggi l'articolo completo", "LINK IN BIO"]
+      : ["Read the full article", "LINK IN BIO"];
 
   // --- Sfondo ----------------------------------------------------------------
   function griglia(t: number) {
@@ -414,9 +434,9 @@ export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
   }
 
   // --- Testi -----------------------------------------------------------------
-  function testi(t: number, chiusura: number) {
+  function testi(t: number, uscita: number) {
     const vis = (da: number, lungo: number) =>
-      reel ? fissa((t - da) / lungo) * (1 - chiusura) : 1;
+      reel ? fissa((t - da) / lungo) * (1 - uscita) : 1;
     ctx.save();
     ctx.textBaseline = "top";
     ctx.shadowColor = "rgba(20, 22, 25, 0.9)";
@@ -430,7 +450,7 @@ export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
     ctx.fillStyle = "#ffffff";
     ctx.font = `800 ${imp.titolo}px ${r.archivo}`;
     parole.forEach((p, i) => {
-      const a = vis(partenza + i * 0.12, 0.25);
+      const a = vis(partenza + i * passoParole, 0.25);
       if (a <= 0) return;
       ctx.globalAlpha = a;
       ctx.fillText(p.testo, p.x, p.y + (1 - a) * 10);
@@ -459,16 +479,70 @@ export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
       ctx.fillText(meta, MARGINE, yMeta + 4);
     }
 
-    ctx.globalAlpha = vis(dopoTitolo + 1.2, 0.4);
-    ctx.fillStyle = "#e5e8eb";
-    ctx.font = `600 13px ${r.archivo}`;
-    if (reel) {
-      ctx.fillText(invito, MARGINE, yMeta + 44);
-    } else {
+    // Nel Reel l'invito ha una scena sua.
+    if (!reel) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = "#e5e8eb";
+      ctx.font = `600 13px ${r.archivo}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "bottom";
       ctx.fillText(invito, L / 2, A - 112);
     }
+    ctx.restore();
+  }
+
+  /** Reel, seconda scena: il sommario entra una riga alla volta. */
+  function sommario(t: number) {
+    const uscita = fissa((t - SCENA_INVITO + 0.4) / 0.4);
+    if (t < SCENA_SOMMARIO || uscita >= 1) return;
+    const y0 = imp.logoY + 66;
+    ctx.save();
+    ctx.textBaseline = "top";
+    ctx.globalAlpha = fissa((t - SCENA_SOMMARIO - 0.2) / 0.4) * (1 - uscita);
+    ctx.fillStyle = accento;
+    ctx.font = `600 11px ${r.archivo}`;
+    testoSpaziato(ctx, etichettaSommario, MARGINE, y0, 0.6);
+    ctx.fillStyle = colore(accento, 1);
+    ctx.fillRect(MARGINE, y0 + 18, 28, 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `600 19px ${r.archivo}`;
+    righeSommario.forEach((riga, i) => {
+      const a = fissa((t - SCENA_SOMMARIO - 0.5 - i * 0.3) / 0.35) * (1 - uscita);
+      if (a <= 0) return;
+      ctx.globalAlpha = a;
+      ctx.fillText(riga, MARGINE + (1 - a) * 8, y0 + 34 + i * 27);
+    });
+    ctx.restore();
+  }
+
+  /** Reel, terza scena: dove si legge l'articolo. */
+  function invitoFinale(t: number, chiusura: number) {
+    const a = fissa((t - SCENA_INVITO) / 0.4) * (1 - chiusura);
+    if (a <= 0) return;
+    const sale = morbido((t - SCENA_INVITO) / 0.6);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#e5e8eb";
+    ctx.font = `800 22px ${r.archivo}`;
+    ctx.fillText(invitoReel[0], L / 2, 250 + (1 - sale) * 12);
+    ctx.font = `800 46px ${r.archivo}`;
+    const pulsa = 1 + 0.03 * Math.sin((t - SCENA_INVITO) * Math.PI * 2);
+    ctx.translate(L / 2, 306 + (1 - sale) * 18);
+    ctx.scale(pulsa, pulsa);
+    ctx.shadowColor = colore(accento, 0.8);
+    ctx.shadowBlur = 14 * SCALA;
+    ctx.fillStyle = accento;
+    ctx.fillText(invitoReel[1], 0, 0);
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#98a2ab";
+    ctx.font = `400 12px ${r.mono}`;
+    ctx.fillText("livellozero.games", L / 2, 352);
     ctx.restore();
   }
 
@@ -500,7 +574,9 @@ export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
     const chiusura = reel ? morbido((t - (durata - 0.8)) / 0.8) : 0;
     const k = reel ? fissa(morbido((t - 0.2) / 3) - chiusura) : 1;
     const scena = reel ? fissa((t - 1.6) / 1.2) * (1 - chiusura) : 1;
-    const vita = reel ? fissa((t - 3.2) / 1) * fissa((durata - 0.8 - t) / 0.6) : 1;
+    const vita = reel ? fissa((t - 3.2) / 1) : 1;
+    // Reel: card e titolo escono quando arriva il sommario.
+    const uscita = reel ? fissa((t - SCENA_SOMMARIO) / 0.5) : 0;
     const forza = riflessioni ? 0.5 : 1;
 
     ctx.setTransform(SCALA, 0, 0, SCALA, 0, 0);
@@ -515,7 +591,7 @@ export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
     bagliore(t, forza);
     pavimento(t, forza);
     if (classifica) {
-      ctx.globalAlpha = scena * (reel ? fissa((t - 4) / 0.5) : 1);
+      ctx.globalAlpha = scena * (reel ? fissa((t - 4) / 0.5) * (1 - uscita) : 1);
       numero(t);
       ctx.globalAlpha = scena;
     }
@@ -527,11 +603,25 @@ export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
     testoSpaziato(ctx, "LIVELLO ZERO", MARGINE + 34, imp.logoY + 7, 13 * 0.14);
     ctx.globalAlpha = 1;
 
-    if (k < 1) copertinaInVolo(k);
-    else card(t, vita);
+    if (chiusura > 0) {
+      // La copertina compare dove stava la card e torna a tutto schermo.
+      ctx.globalAlpha = fissa(chiusura * 4);
+      copertinaInVolo(k);
+      ctx.globalAlpha = 1;
+    } else if (k < 1) {
+      copertinaInVolo(k);
+    } else if (uscita < 1) {
+      ctx.globalAlpha = 1 - uscita;
+      card(t, vita);
+      ctx.globalAlpha = 1;
+    }
 
     if (reel && classifica) contoAllaRovescia(t);
-    testi(t, chiusura);
+    if (uscita < 1) testi(t, uscita);
+    if (reel) {
+      sommario(t);
+      invitoFinale(t, chiusura);
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
   };
 }

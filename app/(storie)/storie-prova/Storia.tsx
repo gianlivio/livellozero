@@ -8,6 +8,7 @@ import {
   LARGHEZZA,
   preparaStoria,
   type DatiStoria,
+  type Risorse,
 } from "./disegna";
 import { archivo, plexMono } from "./font";
 import stili from "./storie.module.css";
@@ -24,6 +25,8 @@ const FORMATI = [
 ];
 
 type Video = { file: File; indirizzo: string; formato: string };
+/** I testi che Cristian puo' cambiare prima di creare il video. */
+type Testi = { titolo: string; sommario: string; didascalia: string };
 
 function immagine(src: string): Promise<HTMLImageElement> {
   return new Promise((risolvi, rifiuta) => {
@@ -40,7 +43,7 @@ function creaRegistratore(flusso: MediaStream): MediaRecorder {
     try {
       return new MediaRecorder(flusso, {
         mimeType,
-        videoBitsPerSecond: 8_000_000,
+        videoBitsPerSecond: 12_000_000,
       });
     } catch {
       // Dichiarato ma non utilizzabile: si prova il successivo.
@@ -52,11 +55,14 @@ function creaRegistratore(flusso: MediaStream): MediaRecorder {
 export default function Storia({
   dati,
   url,
+  didascalia,
   nomeFile,
   slugItaliano,
 }: {
   dati: DatiStoria;
   url: string;
+  /** Reel: testo da incollare nella descrizione (li' i link non si cliccano). */
+  didascalia: string;
   nomeFile: string;
   slugItaliano: string;
 }) {
@@ -79,6 +85,16 @@ export default function Storia({
 
   // dati arriva dal server e la pagina cambia key a ogni articolo: basta una volta.
   const datiIniziali = useRef(dati);
+  const reel = dati.formato === "reel";
+  const originali: Testi = {
+    titolo: dati.titolo,
+    sommario: dati.sommario,
+    didascalia,
+  };
+  const [testi, setTesti] = useState<Testi>(originali);
+  const [modifica, setModifica] = useState(false);
+  /** Immagini e font caricati una volta: servono per ridisegnare con testi nuovi. */
+  const risorse = useRef<{ ctx: CanvasRenderingContext2D; r: Risorse } | null>(null);
 
   useEffect(() => {
     let fermo = false;
@@ -95,7 +111,7 @@ export default function Storia({
       };
       // Il canvas non aspetta i font: vanno chiesti prima, con i testi veri,
       // cosi' arrivano anche i sottoinsiemi con i caratteri accentati.
-      const campione = `LIVELLO ZERO ${d.titolo} ${d.sezione.toUpperCase()} ${d.data} 0123456789/·…`;
+      const campione = `LIVELLO ZERO ${d.titolo} ${d.sommario} ${d.sezione.toUpperCase()} ${d.data} 0123456789/·…`;
       const [logo, copertina] = await Promise.all([
         immagine("/logo.png"),
         // Una copertina che non arriva non deve fermare tutto: si disegna senza.
@@ -106,18 +122,19 @@ export default function Storia({
       ]);
       if (fermo) return;
 
-      const disegna = preparaStoria(ctx, d, { logo, copertina, ...famiglie });
-      ridisegna.current = disegna;
+      const r = { logo, copertina, ...famiglie };
+      risorse.current = { ctx, r };
+      ridisegna.current = preparaStoria(ctx, d, r);
       let ultimo = 0;
       inizio.current = performance.now();
-      disegna(0);
+      ridisegna.current(0);
 
       const giro = (ora: number) => {
         richiesta = requestAnimationFrame(giro);
         // Qualche millisecondo di tolleranza, se no a 60 Hz si scende sotto i 30.
         if (ora - ultimo < 1000 / FPS - 4) return;
         ultimo = ora;
-        disegna(Math.max(0, ora - inizio.current) / 1000);
+        ridisegna.current?.(Math.max(0, ora - inizio.current) / 1000);
       };
       richiesta = requestAnimationFrame(giro);
       setPronto(true);
@@ -135,6 +152,38 @@ export default function Storia({
       pulizia.current?.();
     };
   }, []);
+
+  // Testi cambiati: si ridisegna l'anteprima (un attimo dopo l'ultima lettera)
+  // e il video gia' creato non vale piu'.
+  const { titolo, sommario } = testi;
+  useEffect(() => {
+    const pronte = risorse.current;
+    if (!pronte) return;
+    let fermo = false;
+    const attesa = window.setTimeout(async () => {
+      const { ctx, r } = pronte;
+      // Le lettere nuove (accenti) possono stare in un sottoinsieme non ancora scaricato.
+      await Promise.all([
+        document.fonts.load(`800 26px ${r.archivo}`, `${titolo} ${sommario}`),
+        document.fonts.load(`600 19px ${r.archivo}`, sommario),
+      ]).catch(() => {});
+      if (fermo) return;
+      ridisegna.current = preparaStoria(
+        ctx,
+        { ...datiIniziali.current, titolo, sommario },
+        r
+      );
+    }, 250);
+    return () => {
+      fermo = true;
+      window.clearTimeout(attesa);
+    };
+  }, [titolo, sommario]);
+
+  const cambia = (campo: keyof Testi, valore: string) => {
+    setTesti((attuali) => ({ ...attuali, [campo]: valore }));
+    if (campo !== "didascalia") setVideo(null);
+  };
 
   useEffect(() => {
     if (!video) return;
@@ -229,13 +278,16 @@ export default function Storia({
   async function condividi() {
     if (!video) return;
     // Safari vuole share() subito dopo il tocco, senza attese prima: la copia
-    // del link parte insieme e la si aspetta dopo.
+    // parte insieme e la si aspetta dopo. Storia: il link, per lo sticker.
+    // Reel: la descrizione, perche' li' il link non si clicca.
+    const testo = reel ? testi.didascalia : url;
+    const cosa = reel ? "Descrizione copiata, incollala nel Reel" : "Link copiato, incollalo nello sticker Link";
     const copiato = navigator.clipboard
-      ? navigator.clipboard.writeText(url).then(
-          () => `Link copiato: ${url}`,
-          () => `Non sono riuscito a copiare il link, copialo a mano: ${url}`
+      ? navigator.clipboard.writeText(testo).then(
+          () => `${cosa}:\n${testo}`,
+          () => `Non sono riuscito a copiare, copia a mano:\n${testo}`
         )
-      : Promise.resolve(`Copia il link a mano: ${url}`);
+      : Promise.resolve(`Copia a mano:\n${testo}`);
 
     const contenuto = { files: [video.file] };
     if (!navigator.share || !navigator.canShare?.(contenuto)) {
@@ -292,6 +344,61 @@ export default function Storia({
         aria-label={`Anteprima della storia: ${dati.titolo}`}
       />
       <div className={stili.comandi}>
+        <button
+          type="button"
+          className={stili.secondario}
+          onClick={() => setModifica((aperto) => !aperto)}
+          disabled={!pronto || registra}
+          aria-expanded={modifica}
+        >
+          {modifica ? "Chiudi modifica" : "Modifica testi"}
+        </button>
+        {modifica && (
+          <div className={stili.campi}>
+            <label>
+              Titolo nel video
+              <textarea
+                rows={3}
+                value={testi.titolo}
+                onChange={(e) => cambia("titolo", e.target.value)}
+              />
+            </label>
+            {reel && (
+              <label>
+                Testo &quot;In breve&quot;
+                <textarea
+                  rows={5}
+                  value={testi.sommario}
+                  onChange={(e) => cambia("sommario", e.target.value)}
+                />
+              </label>
+            )}
+            {reel && (
+              <label>
+                Descrizione del Reel (viene copiata quando condividi)
+                <textarea
+                  rows={6}
+                  value={testi.didascalia}
+                  onChange={(e) => cambia("didascalia", e.target.value)}
+                />
+              </label>
+            )}
+            <button
+              type="button"
+              className={stili.secondario}
+              onClick={() => {
+                setTesti(originali);
+                setVideo(null);
+              }}
+            >
+              Torna ai testi dell&apos;articolo
+            </button>
+            <p className={stili.nota}>
+              Le modifiche valgono solo per questo video: l&apos;articolo sul sito
+              non cambia.
+            </p>
+          </div>
+        )}
         <button type="button" onClick={crea} disabled={!pronto || registra}>
           {registra ? "Registro…" : "Crea video"}
         </button>
