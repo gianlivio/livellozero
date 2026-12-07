@@ -458,21 +458,25 @@ export function preparaStoria(ctx: Ctx, dati: DatiStoria, r: Risorse) {
 
     ctx.globalAlpha = vis(dopoTitolo, 0.3);
     if (voto) {
-      const v = reel ? voto.valore * morbido((t - dopoTitolo) / 1.2) : voto.valore;
-      const etichetta = `${dati.lingua === "it" ? "VOTO" : "SCORE"} ${voto.scrivi(v)}/10`;
-      const finale = `${dati.lingua === "it" ? "VOTO" : "SCORE"} ${voto.scrivi(voto.valore)}/10`;
+      // Il voto e' sempre quello vero: niente numeri che salgono, entra con
+      // un piccolo scatto (solo nel Reel) e resta fermo.
+      const etichetta = `${dati.lingua === "it" ? "VOTO" : "SCORE"} ${voto.scrivi(voto.valore)}/10`;
       ctx.font = `800 14px ${r.archivo}`;
-      // La larghezza e' quella del voto finale: il riquadro non balla mentre sale.
-      const larghezza = ctx.measureText(finale).width + 20;
+      const larghezza = ctx.measureText(etichetta).width + 20;
+      const k = reel ? fissa((t - dopoTitolo) / 0.35) : 1;
+      // Da 0,6 a 1 passando un po' oltre (1,08), poi assestamento.
+      const scala = k < 1 ? 0.6 + 0.48 * morbido(k) - 0.08 * Math.max(0, (k - 0.7) / 0.3) : 1;
+      ctx.save();
+      ctx.translate(MARGINE, yMeta + 13);
+      ctx.scale(scala, scala);
       ctx.shadowBlur = 0;
       ctx.fillStyle = accento;
-      rettangoloTondo(ctx, MARGINE, yMeta, larghezza, 26, 5);
+      rettangoloTondo(ctx, 0, -13, larghezza, 26, 5);
       ctx.fill();
       ctx.fillStyle = FONDO;
       ctx.textBaseline = "middle";
-      ctx.fillText(etichetta, MARGINE + 10, yMeta + 14);
-      ctx.textBaseline = "top";
-      ctx.shadowBlur = 8 * SCALA;
+      ctx.fillText(etichetta, 10, 1);
+      ctx.restore();
     } else {
       ctx.fillStyle = "#98a2ab";
       ctx.font = `400 11px ${r.mono}`;
