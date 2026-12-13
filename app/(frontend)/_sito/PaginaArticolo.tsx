@@ -6,6 +6,7 @@ import { RichText } from "@payloadcms/richtext-lexical/react";
 import {
   articoliCorrelati,
   articoloPerSlug,
+  corpoItaliano,
   dataLeggibile,
   nomeCategoria,
   percorsoCategoria,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/lingue";
 import { alternati, baseSito, urlArticolo } from "@/lib/sito";
 import { testi } from "@/lib/testi";
+import { leggiVoto } from "@/lib/voto";
 import { convertitoriTesto } from "./convertitori";
 import ArticoliCorrelati from "./articolo/ArticoliCorrelati";
 import BarraLettura from "./articolo/BarraLettura";
@@ -138,8 +140,19 @@ export default async function PaginaArticolo({
   const voci = titoliArticolo(articolo.corpo);
   const url = urlArticolo(articolo.slug, lingua);
 
-  // Dati strutturati per Google. Niente dateModified: Articolo non ha un
-  // campo di aggiornamento.
+  // Dati strutturati per Google.
+  const autoreStrutturato = articolo.autore
+    ? {
+        "@type": "Person",
+        name: articolo.autore.nome,
+        url: new URL(p.chiSono, baseSito).toString(),
+      }
+    : null;
+  const editore = {
+    "@type": "Organization",
+    name: "Livello Zero",
+    logo: new URL("/logo.png", baseSito).toString(),
+  };
   const datiStrutturati = {
     "@context": "https://schema.org",
     "@type": "Article",
@@ -150,22 +163,42 @@ export default async function PaginaArticolo({
       ? { image: new URL(articolo.copertina.url, baseSito).toString() }
       : {}),
     datePublished: articolo.dataISO,
-    ...(articolo.autore
-      ? {
-          author: {
-            "@type": "Person",
-            name: articolo.autore.nome,
-            url: new URL(p.chiSono, baseSito).toString(),
-          },
-        }
-      : {}),
-    publisher: {
-      "@type": "Organization",
-      name: "Livello Zero",
-      logo: new URL("/logo.png", baseSito).toString(),
-    },
+    dateModified: articolo.dataModificaISO,
+    ...(autoreStrutturato ? { author: autoreStrutturato } : {}),
+    publisher: editore,
     mainEntityOfPage: url,
   };
+
+  // Recensioni con voto: i dati delle stelline. Il voto e' quello scritto nel
+  // testo italiano ("VOTO: x/10"); il gioco e' la parte del titolo prima dei
+  // due punti. Se manca uno dei due, o l'autore, niente Review.
+  const voto =
+    articolo.categoria === "recensioni"
+      ? leggiVoto(lingua === "it" ? articolo.corpo : await corpoItaliano(articolo.id))
+      : null;
+  const gioco = articolo.titolo.includes(":")
+    ? articolo.titolo.slice(0, articolo.titolo.indexOf(":")).trim()
+    : "";
+  const recensione =
+    voto && gioco && autoreStrutturato
+      ? {
+          "@context": "https://schema.org",
+          "@type": "Review",
+          inLanguage: lingua,
+          name: articolo.titolo,
+          itemReviewed: { "@type": "Game", name: gioco },
+          reviewRating: {
+            "@type": "Rating",
+            ratingValue: Number(voto.replace(",", ".")),
+            bestRating: 10,
+            worstRating: 0,
+          },
+          author: autoreStrutturato,
+          publisher: editore,
+          datePublished: articolo.dataISO,
+          url,
+        }
+      : null;
 
   const briciole = {
     "@context": "https://schema.org",
@@ -210,6 +243,14 @@ export default async function PaginaArticolo({
           __html: JSON.stringify(briciole).replace(/</g, "\\u003c"),
         }}
       />
+      {recensione && (
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify(recensione).replace(/</g, "\\u003c"),
+          }}
+        />
+      )}
       <BarraLettura />
       <IndiceArticolo
         voci={voci}

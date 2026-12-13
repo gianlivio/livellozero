@@ -49,6 +49,8 @@ export type Articolo = {
   categoria: Categoria;
   data: string;
   dataISO: string;
+  /** Ultimo salvataggio; mai prima della data di pubblicazione. */
+  dataModificaISO: string;
   minuti: number;
   corpo: ArticoloDoc["corpo"];
   copertina: Immagine | null;
@@ -125,6 +127,8 @@ function mappaArticolo(doc: ArticoloDoc): Articolo {
     categoria: doc.categoria,
     data: doc.dataPubblicazione.slice(0, 10),
     dataISO: doc.dataPubblicazione,
+    dataModificaISO:
+      doc.updatedAt > doc.dataPubblicazione ? doc.updatedAt : doc.dataPubblicazione,
     minuti: doc.minuti ?? 0,
     corpo: doc.corpo,
     copertina: mappaImmagine(doc.copertina),
@@ -425,4 +429,22 @@ export function dataLeggibile(
     month: "long",
     year: "numeric",
   }).format(new Date(`${iso}T00:00:00`));
+}
+
+/**
+ * Il corpo italiano di un articolo: il voto delle recensioni si legge sempre
+ * da li', anche nella pagina inglese.
+ */
+export async function corpoItaliano(id: number): Promise<ArticoloDoc["corpo"] | null> {
+  const payload = await ottieniPayload();
+  const doc = await payload
+    .findByID({
+      collection: "articoli",
+      id,
+      depth: 0,
+      select: { corpo: true },
+      ...opzioniLingua("it"),
+    })
+    .catch(() => null);
+  return doc?.corpo ?? null;
 }

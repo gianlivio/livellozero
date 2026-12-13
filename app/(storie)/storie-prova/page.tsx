@@ -12,7 +12,7 @@ import type { Lingua } from "@/lib/lingue";
 import { urlArticolo } from "@/lib/sito";
 import Storia from "./Storia";
 import type { Formato } from "./disegna";
-import { leggiVoto } from "./voto";
+import { leggiVoto } from "@/lib/voto";
 import stili from "./storie.module.css";
 
 type Parametri = Record<string, string | string[] | undefined>;
