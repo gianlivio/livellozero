@@ -1,4 +1,4 @@
-import { Archivo, IBM_Plex_Sans, IBM_Plex_Mono } from "next/font/google";
+import localFont from "next/font/local";
 import Link from "next/link";
 import { CATEGORIE, percorsoCategoria } from "@/lib/articoli";
 import {
@@ -22,23 +22,32 @@ import "./globals.css";
  * per forza di cose il layout non ce l'ha.
  */
 
-const archivo = Archivo({
-  subsets: ["latin"],
-  weight: ["500", "600", "700", "800"],
+// I font sono nel progetto (app/fonts, licenza OFL) e non scaricati da Google:
+// lo scaricamento durante la build e' fallito due volte a dicembre 2026 e ha
+// bloccato il deploy. Stessi caratteri e pesi di prima, solo l'alfabeto latino.
+const archivo = localFont({
+  src: [
+    { path: "../../fonts/archivo-latin-500-normal.woff2", weight: "500", style: "normal" },
+    { path: "../../fonts/archivo-latin-600-normal.woff2", weight: "600", style: "normal" },
+    { path: "../../fonts/archivo-latin-700-normal.woff2", weight: "700", style: "normal" },
+    { path: "../../fonts/archivo-latin-800-normal.woff2", weight: "800", style: "normal" },
+  ],
   variable: "--font-archivo",
   display: "swap",
 });
 
-const ibmPlexSans = IBM_Plex_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+const ibmPlexSans = localFont({
+  src: [
+    { path: "../../fonts/ibm-plex-sans-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "../../fonts/ibm-plex-sans-latin-500-normal.woff2", weight: "500", style: "normal" },
+    { path: "../../fonts/ibm-plex-sans-latin-600-normal.woff2", weight: "600", style: "normal" },
+  ],
   variable: "--font-ibm-plex-sans",
   display: "swap",
 });
 
-const ibmPlexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400"],
+const ibmPlexMono = localFont({
+  src: [{ path: "../../fonts/ibm-plex-mono-latin-400-normal.woff2", weight: "400", style: "normal" }],
   variable: "--font-ibm-plex-mono",
   display: "swap",
 });
