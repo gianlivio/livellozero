@@ -31,6 +31,9 @@ type Testi = { titolo: string; sommario: string; didascalia: string };
 function immagine(src: string): Promise<HTMLImageElement> {
   return new Promise((risolvi, rifiuta) => {
     const img = new Image();
+    // Le copertine arrivano da Blob, un altro dominio: senza questo il canvas
+    // si "contamina" e la registrazione del video si blocca.
+    img.crossOrigin = "anonymous";
     img.onload = () => risolvi(img);
     img.onerror = () => rifiuta(new Error(`Immagine non caricata: ${src}`));
     img.src = src;

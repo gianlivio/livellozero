@@ -94,7 +94,21 @@ export default buildConfig({
   plugins: [
     vercelBlobStorage({
       enabled: true,
-      collections: { media: true },
+      collections: {
+        media: {
+          // Il sito chiede le immagini direttamente a Blob, senza passare dalla
+          // funzione di Payload (/api/media/file/...), che costava due volte il
+          // traffico su Vercel. Quella rotta resta attiva: i vecchi indirizzi
+          // gia' indicizzati e condivisi continuano a rispondere.
+          // Senza STORAGE_VERCEL_BLOB_BASE_URL si torna all'indirizzo di Payload.
+          generateFileURL: ({ filename, prefix }) => {
+            const base = process.env.STORAGE_VERCEL_BLOB_BASE_URL;
+            const nome = encodeURIComponent(filename);
+            if (!base) return `/api/media/file/${nome}`;
+            return `${base.replace(/\/$/, "")}/${prefix ? `${prefix}/` : ""}${nome}`;
+          },
+        },
+      },
       token: process.env.BLOB_READ_WRITE_TOKEN,
       clientUploads: false,
       addRandomSuffix: false,

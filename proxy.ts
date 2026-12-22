@@ -91,3 +91,13 @@ export function proxy(request: NextRequest) {
   // [categoria], ed e' proprio quello da cui stiamo scappando.
   return versoIl404(request);
 }
+
+/**
+ * Il proxy serve solo agli indirizzi delle pagine. Senza matcher girava anche su
+ * immagini, file di /_next e rotte /api, e su Vercel ogni passaggio in piu' si
+ * paga in traffico. Escluso cio' che ha un punto (file), /_next/, /api/ e /admin:
+ * per quegli indirizzi la funzione qui sopra rispondeva comunque NextResponse.next().
+ */
+export const config = {
+  matcher: ["/((?!_next/|api/|admin(?:/|$)|.*\\.).*)"],
+};
